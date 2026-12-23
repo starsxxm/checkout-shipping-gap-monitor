@@ -1,0 +1,119 @@
+name: Compatibility
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  php-compat:
+    name: PHP ${{ matrix.php }} syntax + unit
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['7.4', '8.3']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+      - name: PHP version
+        run: php -v
+      - name: Syntax check all plugin files
+        run: |
+          for f in checkout-shipping-gap-monitor.php uninstall.php includes/*.php tests/*.php; do
+            php -l "$f"
+          done
+      - name: Unit tests (pure logic)
+        run: php tests/unit.php
+
+  integration:
+    name: WP ${{ matrix.wp }} + Woo ${{ matrix.woo }} + PHP ${{ matrix.php }} + MySQL 8.0
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Declared minimums: WP 6.2, PHP 7.4, WooCommerce 8.5 (last 8.x line
+          # supporting WP 6.2 / PHP 7.4).
+          - php: '7.4'
+            wp: '6.2'
+            woo: '8.5.2'
+          # Modern leg: current WP/Woo on PHP 8.3.
+          - php: '8.3'
+            wp: 'latest'
+            woo: 'latest'
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: wordpress
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s --health-timeout=3s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mysqli, gd, zip, intl, mbstring, curl, dom, xml
+      - name: Versions
+        run: |
+          php -v
+          mysql --version || true
+      - name: Download WordPress, WooCommerce, WP-CLI
+        run: |
+          set -e
+          if [ "${{ matrix.wp }}" = "latest" ]; then
+            curl -sL https://wordpress.org/latest.zip -o /tmp/wp.zip
+          else
+            curl -sL https://wordpress.org/wordpress-${{ matrix.wp }}.zip -o /tmp/wp.zip
+          fi
+          if [ "${{ matrix.woo }}" = "latest" ]; then
+            curl -sL https://downloads.wordpress.org/plugin/woocommerce.zip -o /tmp/woo.zip
+          else
+            curl -sL https://downloads.wordpress.org/plugin/woocommerce.${{ matrix.woo }}.zip -o /tmp/woo.zip
+          fi
+          curl -sL https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar -o /tmp/wp-cli.phar
+          php /tmp/wp-cli.phar --version
+          mkdir -p /tmp/site && cd /tmp/site && unzip -q /tmp/wp.zip && mv wordpress/* . && rmdir wordpress
+          mkdir -p wp-content/plugins/woocommerce && cd wp-content/plugins/woocommerce && unzip -q /tmp/woo.zip && mv woocommerce/* . && rmdir woocommerce
+      - name: Install site on MySQL 8.0
+        working-directory: /tmp/site
+        run: |
+          set -e
+          php /tmp/wp-cli.phar config create --dbname=wordpress --dbuser=root --dbpass=root --dbhost=127.0.0.1:3306 --allow-root
+          php /tmp/wp-cli.phar core install --url=http://localhost --title=CSGM-CI --admin_user=admin --admin_password=adminpass --admin_email=ci@example.com --allow-root
+          php /tmp/wp-cli.phar core version --allow-root
+          php /tmp/wp-cli.phar db query "SELECT VERSION();" --allow-root
+      - name: Activate WooCommerce + CSGM (from this repo)
+        working-directory: /tmp/site
+        run: |
+          set -e
+          mkdir -p wp-content/plugins/checkout-shipping-gap-monitor
+          cp -r "$GITHUB_WORKSPACE/checkout-shipping-gap-monitor.php" "$GITHUB_WORKSPACE/uninstall.php" "$GITHUB_WORKSPACE/readme.txt" "$GITHUB_WORKSPACE/includes" wp-content/plugins/checkout-shipping-gap-monitor/
+          php /tmp/wp-cli.phar plugin activate woocommerce --allow-root
+          php /tmp/wp-cli.phar plugin activate checkout-shipping-gap-monitor --allow-root
+          php /tmp/wp-cli.phar plugin list --allow-root
+      - name: Integration test (recording path on MySQL)
+        working-directory: /tmp/site
+        run: php /tmp/wp-cli.phar eval-file "$GITHUB_WORKSPACE/tests/integration.php" --allow-root
+      - name: Enable HPOS and re-verify
+        working-directory: /tmp/site
+        run: |
+          set -e
+          php /tmp/wp-cli.phar option update woocommerce_custom_orders_table_enabled yes --allow-root || true
+          php /tmp/wp-cli.phar eval-file "$GITHUB_WORKSPACE/tests/hpos.php" --allow-root
+      - name: Deactivate + uninstall cleanup check
+        working-directory: /tmp/site
+        run: |
+          set -e
+          php /tmp/wp-cli.phar plugin deactivate checkout-shipping-gap-monitor --allow-root
+          php /tmp/wp-cli.phar plugin uninstall checkout-shipping-gap-monitor --allow-root
+          TABLES=$(php /tmp/wp-cli.phar db query "SHOW TABLES LIKE '%csgm%';" --skip-column-names --allow-root)
+          echo "remaining csgm tables: [$TABLES]"
+          test -z "$TABLES"
