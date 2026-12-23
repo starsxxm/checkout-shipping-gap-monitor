@@ -2,6 +2,10 @@
 // Integration test, run inside WordPress: wp eval-file tests/integration.php
 // Exercises the real woocommerce_package_rates recording path against MySQL.
 global $wpdb;
+if ( ! function_exists( 'csgm_table' ) ) {
+	echo "FAIL plugin main file not loaded; active plugins: " . wp_json_encode( get_option( 'active_plugins' ) ) . "\n";
+	exit( 1 );
+}
 $fail = 0;
 function icheck( $label, $cond ) {
 	global $fail;
