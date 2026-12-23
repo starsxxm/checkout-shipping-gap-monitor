@@ -35,11 +35,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Declared minimums: WP 6.2, PHP 7.4, WooCommerce 8.5 (last 8.x line
-          # supporting WP 6.2 / PHP 7.4).
+          # Declared minimums: WP 6.2, PHP 7.4, WooCommerce 8.0.3 (Woo 8.5
+          # requires WP 6.4+, so the WP 6.2 leg uses the 8.0 line).
           - php: '7.4'
             wp: '6.2'
-            woo: '8.5.2'
+            woo: '8.0.3'
           # Modern leg: current WP/Woo on PHP 8.3.
           - php: '8.3'
             wp: 'latest'
@@ -99,6 +99,8 @@ jobs:
           php /tmp/wp-cli.phar plugin activate woocommerce --allow-root
           php /tmp/wp-cli.phar plugin activate checkout-shipping-gap-monitor --allow-root
           php /tmp/wp-cli.phar plugin list --allow-root
+          ls -R wp-content/plugins/checkout-shipping-gap-monitor
+          php /tmp/wp-cli.phar eval 'var_dump( function_exists( "csgm_table" ), is_plugin_active( "checkout-shipping-gap-monitor/checkout-shipping-gap-monitor.php" ) );' --allow-root
       - name: Integration test (recording path on MySQL)
         working-directory: /tmp/site
         run: php /tmp/wp-cli.phar eval-file "$GITHUB_WORKSPACE/tests/integration.php" --allow-root
