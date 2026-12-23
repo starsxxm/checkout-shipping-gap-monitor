@@ -97,7 +97,7 @@ jobs:
           mkdir -p wp-content/plugins/checkout-shipping-gap-monitor
           cp -r "$GITHUB_WORKSPACE/checkout-shipping-gap-monitor.php" "$GITHUB_WORKSPACE/uninstall.php" "$GITHUB_WORKSPACE/readme.txt" "$GITHUB_WORKSPACE/includes" wp-content/plugins/checkout-shipping-gap-monitor/
           php /tmp/wp-cli.phar plugin activate woocommerce --allow-root
-          php /tmp/wp-cli.phar plugin activate checkout-shipping-gap-monitor --allow-root
+          php /tmp/wp-cli.phar eval '$r = activate_plugin( "checkout-shipping-gap-monitor/checkout-shipping-gap-monitor.php" ); var_dump( $r ); if ( is_wp_error( $r ) ) { echo $r->get_error_message() . PHP_EOL; exit( 1 ); }' --allow-root
           php /tmp/wp-cli.phar plugin list --allow-root
           ls -R wp-content/plugins/checkout-shipping-gap-monitor
           php /tmp/wp-cli.phar eval 'var_dump( function_exists( "csgm_table" ), is_plugin_active( "checkout-shipping-gap-monitor/checkout-shipping-gap-monitor.php" ) );' --allow-root
